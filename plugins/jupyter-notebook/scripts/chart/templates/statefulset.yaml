@@ -1,3 +1,6 @@
+{{- /* gpu is the on/off toggle; gpu_operator picks which vendor's wiring is rendered. */ -}}
+{{- $nvidia := and .Values.gpu (eq (toString .Values.gpu_operator) "nvidia") -}}
+{{- $amd := and .Values.gpu (eq (toString .Values.gpu_operator) "amd") -}}
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -8,7 +11,6 @@ metadata:
     juno-innovations.com/kuiper-state: "{{ .Values._kuiper }}"
     juno-innovations.com/workload: "Application"  # mark this as a workload and it's type for the
   labels:
-    juno-innovations.com/app: "polaris"
     juno-innovations.com/workstation: "{{ .Values.name }}"
     juno-innovations.com/user: "{{ .Values.user }}"
     juno-innovations.com/session: "{{ .Values.session }}"
@@ -23,9 +25,9 @@ spec:
   template:
     metadata:
       labels:
-        juno-innovations.com/app: polaris
         juno-innovations.com/user: "{{ .Values.user }}"
         juno-innovations.com/workstation: "{{ .Values.name }}"
+        kuiper.juno-innovations.com/kuiper-instance: "{{ .Values.name }}"
       annotations:
         # This will block the cluster autoscaler from evicting this pod in the case
         # it can move to a cheaper instance. This does come at a cost, but ideally
@@ -61,7 +63,8 @@ spec:
           operator: "Exists"
           effect: "NoSchedule"
 
-      {{- if .Values.gpu }}
+      {{- /* NVIDIA only: AMD needs no runtime class. */}}
+      {{- if $nvidia }}
       runtimeClassName: nvidia
       {{- end }}
 
@@ -79,10 +82,13 @@ spec:
               memory: "{{ .Values.memory }}"
               cpu: "{{ .Values.cpu }}"
             # gotmpl's or is a function taking 2 args - this is "X or Y or Z" translated to python
-            {{- if or (or .Values.gpu .Values.memoryLimit) .Values.cpuLimit }}
+            {{- if or (or $nvidia $amd) (or .Values.memoryLimit .Values.cpuLimit) }}
             limits:
-            {{- if .Values.gpu }}
+            {{- if $nvidia }}
               nvidia.com/gpu: "1"
+            {{- end }}
+            {{- if $amd }}
+              amd.com/gpu: "1"
             {{- end }}
             {{- if .Values.cpuLimit }}
               cpu: "{{ .Values.cpuLimit }}"
@@ -108,7 +114,7 @@ spec:
           workingDir: "/home/{{ .Values.user }}"
           env:
             - name: NOTEBOOK_ARGS
-              value: "--ServerApp.base_url=/{{ .Release.Namespace }}/polaris/{{ .Values.name }}/ --IdentityProvider.token= --ServerApp.root_dir=/home/{{ .Values.user }}"
+              value: "--ServerApp.base_url=/{{ .Release.Namespace }}/jupyter/{{ .Values.name }}/ --IdentityProvider.token= --ServerApp.root_dir=/home/{{ .Values.user }}"
             # necessary to let it run when home dirs aren't yet mounted
             - name: CHOWN_HOME
               value: "yes"
@@ -123,6 +129,14 @@ spec:
               value: {{ .value | quote }}
             {{- end }}
           volumeMounts:
+            {{- if $amd }}
+            # Runs as root in start.sh before the switch to NB_USER; gives the user access
+            # to the injected GPU device nodes.
+            - name: gpu-hook
+              mountPath: /usr/local/bin/before-notebook.d/10-gpu-device-groups.sh
+              subPath: 10-gpu-device-groups.sh
+              readOnly: true
+            {{- end }}
             {{- if .Values.volumeMounts }}
             {{- toYaml .Values.volumeMounts | nindent 12 }}
             {{- end }}
@@ -131,7 +145,33 @@ spec:
             # It then performs a switch to the unprivileged account.
             # The web app itself runs as the uid passed in via NB_USER, non-root 
             runAsUser: 0
+
+        - name: nginx
+          image: "{{ .Values.nginx_registry }}/{{ .Values.nginx_repo }}:{{ .Values.nginx_tag }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "50m"
+          volumeMounts:
+            - name: nginx-config
+              mountPath: /etc/nginx/conf.d/nginx.conf
+              subPath: nginx.conf
+
       volumes:
-        {{- if .Values.volumeMounts }}
+        - name: nginx-config
+          configMap:
+            name: "{{ .Values.name }}-nginx"
+        {{- if $amd }}
+        - name: gpu-hook
+          configMap:
+            name: "{{ .Values.name }}-gpu-hook"
+            defaultMode: 0755
+        {{- end }}
+        {{- if .Values.volumes }}
         {{- toYaml .Values.volumes | nindent 8 }}
         {{- end }}

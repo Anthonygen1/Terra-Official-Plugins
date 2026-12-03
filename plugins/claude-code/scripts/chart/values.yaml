@@ -27,7 +27,7 @@ ttyd_port: 7681
 # Nginx sidecar image
 nginx_registry: "docker.io"
 nginx_repo: "nginx"
-nginx_tag: "alpine"
+nginx_tag: "1.30.7-alpine"
 
 # Timezone
 timezone: "America/New_York"
@@ -38,5 +38,3 @@ storage_size: "10Gi"
 
 # Kubernetes RBAC access level for this agent: readonly-ns | admin-ns
 cluster_access:
-
-ingressNamespace: "ingress-nginx"

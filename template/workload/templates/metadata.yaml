@@ -35,6 +35,21 @@ data:
       type: string
       required: true
       default: "latest"
+    - name: nginx_registry
+      description: "Registry to pull the nginx sidecar image from"
+      type: string
+      required: true
+      default: "docker.io"
+    - name: nginx_repo
+      description: "Repository to pull the nginx sidecar image from"
+      type: string
+      required: true
+      default: "nginx"
+    - name: nginx_tag
+      description: "Tag to pull the nginx sidecar image from"
+      type: string
+      required: true
+      default: "1.30.7-alpine"
     - name: publicAccess
       description: "Allow public access (disable authentication)"
       type: boolean
@@ -47,6 +62,9 @@ data:
   # has no commonly used custom env vars.
   # Platform vars (JUNO_*, USER, HOME, UID, GID, PREFIX) are pass-through only — wire
   # them into workload.yaml solely when the upstream image is built to read them (concepts/env.md).
+  # Admin/Kuiper users see every hint in Hubble's launch Advanced dropdown. Add `expose: true`
+  # to an entry to also offer it to all other users — only for per-user session vars
+  # (e.g. a session password), never privilege/infrastructure vars (e.g. SUDO).
   env_hints: |
     - name: TODO_VAR_NAME
       description: TODO — what this variable does and when to set it.
